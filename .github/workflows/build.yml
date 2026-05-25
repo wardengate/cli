@@ -18,37 +18,12 @@ permissions:
   contents: write
 
 env:
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.23"
 
 jobs:
   build:
-    name: build wg (${{ matrix.id }})
+    name: build wg
     runs-on: [self-hosted, wg-build]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: windows-amd64
-            goos: windows
-            goarch: amd64
-            ext: .exe
-          - id: linux-amd64
-            goos: linux
-            goarch: amd64
-            ext: ""
-          - id: linux-arm64
-            goos: linux
-            goarch: arm64
-            ext: ""
-          - id: darwin-amd64
-            goos: darwin
-            goarch: amd64
-            ext: ""
-          - id: darwin-arm64
-            goos: darwin
-            goarch: arm64
-            ext: ""
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -59,16 +34,16 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: go.sum
 
+      - name: Download modules
+        shell: pwsh
+        run: go mod download
+
       - name: Test
         shell: pwsh
         run: go test ./...
 
-      - name: Build
+      - name: Build all platforms
         shell: pwsh
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
         run: |
           if ($env:GITHUB_REF -like 'refs/tags/v*') {
             $version = $env:GITHUB_REF -replace 'refs/tags/', ''
@@ -76,38 +51,38 @@ jobs:
             $version = (git describe --tags --always --dirty 2>$null)
             if (-not $version) { $version = 'dev' }
           }
-          $out = "dist/wg-${{ matrix.id }}${{ matrix.ext }}"
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags "-s -w -X github.com/wardengate/cli/internal/cmd.Version=$version" -o $out ./cmd/wg
-          Get-Item $out | Format-List Name, Length, LastWriteTime
 
-      - name: Upload artifact
+          $targets = @(
+            @{ id = 'windows-amd64'; goos = 'windows'; goarch = 'amd64'; ext = '.exe' },
+            @{ id = 'linux-amd64';   goos = 'linux';   goarch = 'amd64'; ext = '' },
+            @{ id = 'linux-arm64';   goos = 'linux';   goarch = 'arm64'; ext = '' },
+            @{ id = 'darwin-amd64';  goos = 'darwin';  goarch = 'amd64'; ext = '' },
+            @{ id = 'darwin-arm64';  goos = 'darwin';  goarch = 'arm64'; ext = '' }
+          )
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          foreach ($t in $targets) {
+            $env:GOOS = $t.goos
+            $env:GOARCH = $t.goarch
+            $env:CGO_ENABLED = '0'
+            $out = "dist/wg-$($t.id)$($t.ext)"
+            Write-Host "Building $out ..."
+            go build -trimpath -ldflags "-s -w -X github.com/wardengate/cli/internal/cmd.Version=$version" -o $out ./cmd/wg
+          }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: wg-${{ matrix.id }}
-          path: dist/wg-${{ matrix.id }}${{ matrix.ext }}
+          name: wg-binaries
+          path: dist/*
           if-no-files-found: error
 
-  release:
-    name: publish release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: [self-hosted, wg-build]
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: List release files
-        shell: pwsh
-        run: Get-ChildItem -Recurse dist | Format-Table FullName, Length
-
       - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/**
+          files: dist/*
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
