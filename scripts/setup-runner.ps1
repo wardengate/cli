@@ -61,11 +61,15 @@ try {
         --unattended `
         --replace
 
-    if ($InstallService) {
+    if ($InstallService -and (Test-Path ".\svc.cmd")) {
         Write-Host "==> Installing and starting Windows service"
         & .\svc.cmd install
         & .\svc.cmd start
         Write-Host "Runner service installed. It will start automatically on boot."
+    } elseif ($InstallService) {
+        Write-Host "==> svc.cmd not found in this runner version; starting interactively instead"
+        Write-Host "==> For persistence, run in a dedicated terminal or use Task Scheduler"
+        & .\run.cmd
     } elseif ($ConfigureOnly) {
         Write-Host "==> Runner configured. Start with: cd $RunnerDir; .\run.cmd"
         Write-Host "==> Or install service: cd $RunnerDir; .\svc.cmd install; .\svc.cmd start"
