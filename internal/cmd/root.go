@@ -13,6 +13,7 @@ import (
 var (
 	cfgFile  string
 	flagSite string
+	Version  = "dev"
 )
 
 var rootCmd = &cobra.Command{
@@ -22,6 +23,7 @@ var rootCmd = &cobra.Command{
 
 Authenticate once, list your assets, and launch SSH sessions the same way
 the desktop app does — via connection tokens and your configured terminal.`,
+	Version: Version,
 }
 
 func Execute() error {

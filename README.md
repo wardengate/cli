@@ -101,7 +101,21 @@ Or add `launcher` to your config file.
 make tidy
 make test
 make build
+make build-all   # cross-compile all platforms into dist/
 ```
+
+## CI / self-hosted runner
+
+Builds run on a **self-hosted Windows runner** via GitHub Actions. See [docs/RUNNER.md](docs/RUNNER.md) for setup.
+
+Quick start on your build machine:
+
+```powershell
+gh auth login
+.\scripts\setup-runner.ps1 -InstallService
+```
+
+The workflow cross-compiles `wg` for Windows, Linux, and macOS on every push/PR. Tag `v*` releases publish binaries to GitHub Releases.
 
 ## License
 

@@ -1,0 +1,113 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: "1.22"
+
+jobs:
+  build:
+    name: build wg (${{ matrix.id }})
+    runs-on: [self-hosted, wg-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-amd64
+            goos: windows
+            goarch: amd64
+            ext: .exe
+          - id: linux-amd64
+            goos: linux
+            goarch: amd64
+            ext: ""
+          - id: linux-arm64
+            goos: linux
+            goarch: arm64
+            ext: ""
+          - id: darwin-amd64
+            goos: darwin
+            goarch: amd64
+            ext: ""
+          - id: darwin-arm64
+            goos: darwin
+            goarch: arm64
+            ext: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Test
+        shell: pwsh
+        run: go test ./...
+
+      - name: Build
+        shell: pwsh
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $version = $env:GITHUB_REF -replace 'refs/tags/', ''
+          } else {
+            $version = (git describe --tags --always --dirty 2>$null)
+            if (-not $version) { $version = 'dev' }
+          }
+          $out = "dist/wg-${{ matrix.id }}${{ matrix.ext }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -ldflags "-s -w -X github.com/wardengate/cli/internal/cmd.Version=$version" -o $out ./cmd/wg
+          Get-Item $out | Format-List Name, Length, LastWriteTime
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wg-${{ matrix.id }}
+          path: dist/wg-${{ matrix.id }}${{ matrix.ext }}
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: [self-hosted, wg-build]
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release files
+        shell: pwsh
+        run: Get-ChildItem -Recurse dist | Format-Table FullName, Length
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
